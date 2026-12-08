@@ -1,6 +1,10 @@
 import React, { useMemo, useState } from "react";
-import { Eye, EyeOff, KeyRound, Lock, Copy } from "lucide-react";
-import { decryptKeystore, type DerivedAccount } from "../core/wasmBridge";
+import { Eye, EyeOff, KeyRound, Lock, Copy, CheckCircle2 } from "lucide-react";
+import {
+  decryptKeystore,
+  deriveAccount,
+  type DerivedAccount,
+} from "../core/wasmBridge";
 import { useToast } from "../core/toast";
 
 interface SecurityViewProps {
@@ -46,6 +50,27 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
   const [revealed, setRevealed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Dry-run backup verification state
+  const [backupJson, setBackupJson] = useState("");
+  const [backupPass, setBackupPass] = useState("");
+  const [verifyMsg, setVerifyMsg] = useState<string | null>(null);
+
+  const handleDryRunVerify = async () => {
+    setError(null);
+    setVerifyMsg(null);
+    try {
+      const phrase = await decryptKeystore(backupJson.trim(), backupPass);
+      const derived = await deriveAccount(phrase, "", 0);
+      if (derived.account_hex.toLowerCase() !== account.account_hex.toLowerCase()) {
+        setError("Backup decrypted, but it belongs to a DIFFERENT account.");
+      } else {
+        setVerifyMsg("Backup verified! Decrypts cleanly to your exact ML-DSA-65 account.");
+        toast("Backup dry-run verified", "success");
+      }
+    } catch {
+      setError("Backup verification failed — wrong password or corrupted JSON.");
+    }
+  };
 
   const handleReveal = async () => {
     setError(null);
@@ -172,6 +197,42 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
                 Hide
               </button>
             </div>
+          </div>
+        )}
+      </div>
+
+      <div className="space-y-2.5 rounded-xl border border-emerald-500/30 bg-obsidian/60 p-4">
+        <div className="flex items-center gap-2 text-xs font-medium text-emerald-400">
+          <CheckCircle2 className="h-3.5 w-3.5" /> Verify Backup (Dry-Run Recovery)
+        </div>
+        <p className="text-[11px] text-slate-400">
+          Test your exported Keystore JSON and password without leaving this session to confirm it recovers your exact account.
+        </p>
+        <textarea
+          rows={3}
+          value={backupJson}
+          onChange={(e) => setBackupJson(e.target.value)}
+          placeholder="Paste exported Keystore JSON..."
+          className="w-full rounded-lg border border-border bg-obsidian p-2 font-mono text-xs text-slate-100 placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+        />
+        <div className="flex gap-2">
+          <input
+            type="password"
+            value={backupPass}
+            onChange={(e) => setBackupPass(e.target.value)}
+            placeholder="Backup password"
+            className="flex-1 rounded-lg border border-border bg-obsidian px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+          />
+          <button
+            onClick={handleDryRunVerify}
+            className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-obsidian hover:bg-emerald-400"
+          >
+            Verify Backup
+          </button>
+        </div>
+        {verifyMsg && (
+          <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-2 text-xs text-emerald-200">
+            {verifyMsg}
           </div>
         )}
       </div>

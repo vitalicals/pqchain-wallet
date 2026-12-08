@@ -32,6 +32,8 @@ const WalletApp: React.FC = () => {
   const [chainState, setChainState] = useState<AccountChainState | null>(null);
   const [tab, setTab] = useState<WalletTab>("send");
   const [refreshing, setRefreshing] = useState(false);
+  const [backedUp, setBackedUp] = useState(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
 
   const handleLock = useCallback(
     (reason = "Wallet locked") => {
@@ -100,8 +102,10 @@ const WalletApp: React.FC = () => {
   }, [unlocked, accountIndex]);
 
   const handleClear = () => {
+    setConfirmClearOpen(false);
     clearSavedKeystore();
     setKeystoreJson(null);
+    setBackedUp(false);
     handleLock("Local keystore cleared");
   };
 
@@ -114,6 +118,7 @@ const WalletApp: React.FC = () => {
     a.download = `pqchain-keystore-${account.ss58.slice(0, 8)}.json`;
     a.click();
     URL.revokeObjectURL(url);
+    setBackedUp(true);
     toast("Encrypted keystore exported", "success");
   };
 
@@ -184,6 +189,22 @@ const WalletApp: React.FC = () => {
           />
         ) : (
           <>
+            {!backedUp && (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-amberpq/40 bg-amberpq/10 px-4 py-2.5 text-xs text-amber-200">
+                <span>
+                  Backup reminder: export your encrypted Keystore JSON and keep your mnemonic offline to prevent permanent key loss.
+                </span>
+                {keystoreJson && (
+                  <button
+                    onClick={downloadKeystore}
+                    className="shrink-0 rounded-lg bg-amberpq px-2.5 py-1 font-semibold text-obsidian hover:bg-amber-400"
+                  >
+                    Export Now
+                  </button>
+                )}
+              </div>
+            )}
+
             <section className="space-y-4 rounded-2xl border border-border bg-panel p-6">
               <div className="flex items-center justify-between">
                 <div>
@@ -268,7 +289,7 @@ const WalletApp: React.FC = () => {
                   ))}
                 </div>
                 <button
-                  onClick={handleClear}
+                  onClick={() => setConfirmClearOpen(true)}
                   className="text-[11px] text-rose-400/80 hover:text-rose-300"
                 >
                   Clear Local Keystore
@@ -307,6 +328,33 @@ const WalletApp: React.FC = () => {
             )}
             {tab === "security" && (
               <SecurityView account={account} keystoreJson={keystoreJson} />
+            )}
+
+            {confirmClearOpen && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+                <div className="w-full max-w-sm space-y-4 rounded-2xl border border-rose-500/40 bg-panel p-6 shadow-2xl">
+                  <h3 className="text-sm font-semibold text-rose-300">
+                    Confirm Clear Local Keystore
+                  </h3>
+                  <p className="text-xs text-slate-300">
+                    This removes the encrypted keystore from this browser. Make sure you have backed up your mnemonic or exported Keystore JSON first — otherwise funds cannot be recovered.
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => setConfirmClearOpen(false)}
+                      className="flex-1 rounded-xl border border-border py-2 text-xs text-slate-300 hover:text-white"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      onClick={handleClear}
+                      className="flex-1 rounded-xl bg-rose-500 py-2 text-xs font-semibold text-white hover:bg-rose-400"
+                    >
+                      Yes, Clear
+                    </button>
+                  </div>
+                </div>
+              </div>
             )}
           </>
         )}
