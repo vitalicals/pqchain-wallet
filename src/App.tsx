@@ -3,11 +3,13 @@ import { Copy, Download, LogOut, RefreshCw, Shield } from "lucide-react";
 import { deriveAccount, type DerivedAccount } from "./core/wasmBridge";
 import { WalletChainClient, type AccountChainState } from "./core/chainClient";
 import { clearSavedKeystore } from "./core/storage";
+import { ToastProvider, useToast } from "./core/toast";
 import { OnboardingView } from "./components/OnboardingView";
 import { SendView } from "./components/SendView";
 import { ActivityView } from "./components/ActivityView";
 import { StakeLockView } from "./components/StakeLockView";
 import { OfflineSignView } from "./components/OfflineSignView";
+import { SecurityView } from "./components/SecurityView";
 
 const RPC_WS_URL = import.meta.env.VITE_RPC_WS_URL ?? "ws://127.0.0.1:9944";
 const GRAPHQL_URL = import.meta.env.VITE_GRAPHQL_URL ?? "http://127.0.0.1:3000";
@@ -15,9 +17,10 @@ const EXPLORER_URL = import.meta.env.VITE_EXPLORER_URL ?? "http://127.0.0.1:5173
 
 const client = new WalletChainClient();
 
-type WalletTab = "send" | "activity" | "stake" | "broadcast";
+type WalletTab = "send" | "activity" | "stake" | "broadcast" | "security";
 
-export const App: React.FC = () => {
+const WalletApp: React.FC = () => {
+  const toast = useToast();
   const [mnemonic, setMnemonic] = useState<string | null>(null);
   const [keystoreJson, setKeystoreJson] = useState<string | null>(null);
   const [accountIndex, setAccountIndex] = useState(0);
@@ -51,12 +54,14 @@ export const App: React.FC = () => {
     setMnemonic(null);
     setAccount(null);
     setChainState(null);
+    toast("Wallet locked", "info");
   };
 
   const handleClear = () => {
     clearSavedKeystore();
     setKeystoreJson(null);
     handleLock();
+    toast("Local keystore cleared", "info");
   };
 
   const downloadKeystore = () => {
@@ -68,6 +73,7 @@ export const App: React.FC = () => {
     a.download = `pqchain-keystore-${account.ss58.slice(0, 8)}.json`;
     a.click();
     URL.revokeObjectURL(url);
+    toast("Encrypted keystore exported", "success");
   };
 
   return (
@@ -90,6 +96,15 @@ export const App: React.FC = () => {
 
           {account && (
             <div className="flex items-center gap-2">
+              <span
+                className={`rounded-full px-2.5 py-1 text-[10px] font-medium ring-1 ${
+                  chainState
+                    ? "bg-emerald-500/10 text-emerald-400 ring-emerald-500/30"
+                    : "bg-amberpq/10 text-amberpq ring-amberpq/30"
+                }`}
+              >
+                {chainState ? `RPC · ${chainState.tokenSymbol}` : "Offline"}
+              </span>
               <select
                 value={accountIndex}
                 onChange={(e) => setAccountIndex(Number(e.target.value))}
@@ -117,6 +132,12 @@ export const App: React.FC = () => {
             onUnlocked={(phrase, ks) => {
               setMnemonic(phrase);
               setKeystoreJson(ks);
+              toast(
+                ks
+                  ? "Wallet unlocked — encrypted keystore saved locally"
+                  : "Wallet unlocked (no keystore password set)",
+                "success"
+              );
             }}
           />
         ) : (
@@ -158,7 +179,10 @@ export const App: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400">SS58:</span>
                   <button
-                    onClick={() => navigator.clipboard.writeText(account.ss58)}
+                    onClick={() => {
+                      navigator.clipboard.writeText(account.ss58);
+                      toast("SS58 address copied", "success");
+                    }}
                     className="flex items-center gap-1 text-quantum hover:underline"
                   >
                     {account.ss58} <Copy className="h-3 w-3" />
@@ -179,13 +203,14 @@ export const App: React.FC = () => {
               </div>
 
               <div className="flex items-center justify-between border-t border-border pt-3">
-                <div className="flex gap-1">
+                <div className="flex flex-wrap gap-1">
                   {(
                     [
                       ["send", "Send"],
                       ["activity", "Activity"],
                       ["stake", "BTC Stake-Lock"],
                       ["broadcast", "Offline Broadcast"],
+                      ["security", "Security"],
                     ] as [WalletTab, string][]
                   ).map(([k, label]) => (
                     <button
@@ -219,6 +244,7 @@ export const App: React.FC = () => {
                 accountIndex={accountIndex}
                 account={account}
                 tokenSymbol={chainState?.tokenSymbol ?? "MINI"}
+                freeBalance={chainState?.freeBalance}
                 onSuccess={() => refreshAccount(mnemonic, accountIndex)}
               />
             )}
@@ -238,11 +264,20 @@ export const App: React.FC = () => {
             {tab === "broadcast" && (
               <OfflineSignView client={client} wsUrl={RPC_WS_URL} />
             )}
+            {tab === "security" && (
+              <SecurityView account={account} keystoreJson={keystoreJson} />
+            )}
           </>
         )}
       </div>
     </div>
   );
 };
+
+export const App: React.FC = () => (
+  <ToastProvider>
+    <WalletApp />
+  </ToastProvider>
+);
 
 export default App;

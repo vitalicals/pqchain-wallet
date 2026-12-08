@@ -16,6 +16,13 @@ export interface AccountChainState {
   tokenSymbol: string;
 }
 
+export type TxLifecycle =
+  | "broadcast"
+  | "ready"
+  | "inBlock"
+  | "finalized"
+  | "error";
+
 /**
  * Polkadot.js RPC client for pqchain wallet operations.
  */
@@ -55,5 +62,36 @@ export class WalletChainClient {
     const api = await this.connect(wsUrl);
     const hash = await api.rpc.author.submitExtrinsic(extrinsicHex);
     return hash.toHex();
+  }
+
+  /**
+   * Submit a signed extrinsic and watch its full lifecycle via
+   * `author_submitAndWatchExtrinsic`. Returns an unsubscribe function.
+   */
+  async submitAndWatchExtrinsic(
+    wsUrl: string,
+    extrinsicHex: string,
+    onStatus: (status: TxLifecycle, detail?: string) => void
+  ): Promise<() => void> {
+    const api = await this.connect(wsUrl);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const unsub = await (api.rpc.author as any).submitAndWatchExtrinsic(
+      extrinsicHex,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (status: any) => {
+        if (status.isInBlock) {
+          onStatus("inBlock", status.asInBlock.toHex());
+        } else if (status.isFinalized) {
+          onStatus("finalized", status.asFinalized.toHex());
+        } else if (status.isReady) {
+          onStatus("ready");
+        } else if (status.isDropped || status.isInvalid || status.isUsurped) {
+          onStatus("error", status.type);
+        } else {
+          onStatus("broadcast");
+        }
+      }
+    );
+    return unsub as () => void;
   }
 }
