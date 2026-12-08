@@ -67,9 +67,16 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
     }
   };
 
-  const copy = (label: string, value: string) => {
+  const copy = (label: string, value: string, sensitive = false) => {
     navigator.clipboard.writeText(value);
-    toast(`${label} copied`, "success");
+    if (sensitive) {
+      toast(`${label} copied — clipboard will auto-clear in 30s`, "info");
+      window.setTimeout(() => {
+        navigator.clipboard.writeText("").catch(() => {});
+      }, 30_000);
+    } else {
+      toast(`${label} copied`, "success");
+    }
   };
 
   return (
@@ -150,7 +157,7 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
             </div>
             <div className="flex gap-2">
               <button
-                onClick={() => copy("Mnemonic", revealed)}
+                onClick={() => copy("Mnemonic", revealed, true)}
                 className="flex items-center gap-1 rounded-md border border-amberpq/40 px-2 py-1 text-[11px] text-amberpq"
               >
                 <Copy className="h-3 w-3" /> Copy

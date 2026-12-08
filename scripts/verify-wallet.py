@@ -128,10 +128,36 @@ check(
     "txBuilder.ts must construct explicit Immortal era (0x00)",
 )
 
-# 11. Mnemonic kept in ref (never React state) + inactivity auto-lock
+# 11. Mnemonic kept in ref (never React state) + inactivity auto-lock + beforeunload wipe
 check(
-    "mnemonicRef = useRef" in APP_TSX and "AUTO_LOCK_MS" in APP_TSX,
-    "App.tsx must keep mnemonic in useRef and enforce inactivity auto-lock",
+    "mnemonicRef = useRef" in APP_TSX and "AUTO_LOCK_MS" in APP_TSX and "beforeunload" in APP_TSX,
+    "App.tsx must keep mnemonic in useRef, enforce auto-lock, and wipe on beforeunload",
+)
+
+# 12. Strict CSP in index.html
+INDEX_HTML = (WALLET_ROOT / "index.html").read_text()
+check(
+    "Content-Security-Policy" in INDEX_HTML and "object-src 'none'" in INDEX_HTML,
+    "index.html must define a strict Content-Security-Policy",
+)
+
+# 13. WYSIWYS confirmation modal before signing
+check(
+    "Confirm ML-DSA-65 Transaction" in SEND_VIEW and "isSelfTransfer" in SEND_VIEW,
+    "SendView.tsx must require WYSIWYS confirmation and warn on self-transfer",
+)
+
+# 14. Auto-clear clipboard for sensitive mnemonic copy
+check(
+    "30_000" in SECURITY_VIEW and 'writeText("")' in SECURITY_VIEW,
+    "SecurityView.tsx must auto-clear clipboard after copying mnemonic",
+)
+
+# 15. Minimum keystore password length
+ONBOARDING = (SRC / "components/OnboardingView.tsx").read_text()
+check(
+    "password.length < 8" in ONBOARDING,
+    "OnboardingView.tsx must enforce minimum 8-char keystore password",
 )
 
 if failures:

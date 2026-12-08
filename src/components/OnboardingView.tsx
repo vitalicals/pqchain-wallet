@@ -41,6 +41,9 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onUnlocked }) =>
       if (!ok) throw new Error("Invalid BIP39 mnemonic phrase");
       let ksJson: string | null = null;
       if (password) {
+        if (password.length < 8) {
+          throw new Error("Keystore encryption password must be at least 8 characters");
+        }
         ksJson = await encryptKeystore(phrase, "", 0, password);
         saveEncryptedKeystore(ksJson);
       }
