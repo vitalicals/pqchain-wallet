@@ -2,25 +2,48 @@
 """Contract & security verifier for pqchain-wallet (runs without Node.js)."""
 
 import re
-import sys
 from pathlib import Path
 
 WALLET_ROOT = Path(__file__).resolve().parent.parent
-WASM_BRIDGE = (WALLET_ROOT / "src/core/wasmBridge.ts").read_text()
-TX_BUILDER = (WALLET_ROOT / "src/core/txBuilder.ts").read_text()
-STORAGE = (WALLET_ROOT / "src/core/storage.ts").read_text()
+SRC = WALLET_ROOT / "src"
+
+WASM_BRIDGE = (SRC / "core/wasmBridge.ts").read_text()
+TX_BUILDER = (SRC / "core/txBuilder.ts").read_text()
+STORAGE = (SRC / "core/storage.ts").read_text()
+CHAIN_CLIENT = (SRC / "core/chainClient.ts").read_text()
+
+SEND_VIEW = (SRC / "components/SendView.tsx").read_text()
+SECURITY_VIEW = (SRC / "components/SecurityView.tsx").read_text()
+APP_TSX = (SRC / "App.tsx").read_text()
+
+failures = []
+
+
+def check(cond: bool, msg: str) -> None:
+    if not cond:
+        failures.append(msg)
+
 
 # 1. Verify PqTxContext domain hex matches b"pq-chain/tx/v1"
 expected_ctx_hex = "0x" + b"pq-chain/tx/v1".hex()
-assert expected_ctx_hex in TX_BUILDER, (
-    f"txBuilder.ts missing exact PqTxContext hex {expected_ctx_hex}"
+check(
+    expected_ctx_hex in TX_BUILDER,
+    f"txBuilder.ts missing exact PqTxContext hex {expected_ctx_hex}",
 )
 
 # 2. Verify localStorage never stores plaintext mnemonic
-assert "mnemonic" not in STORAGE.lower() or "never" in STORAGE.lower(), (
-    "storage.ts must never persist plaintext mnemonic"
+check(
+    "localStorage.setItem" not in STORAGE or "mnemonic" not in STORAGE.lower() or "never" in STORAGE.lower(),
+    "storage.ts must never persist plaintext mnemonic",
 )
-assert "pqchain_wallet_keystore_v1" in STORAGE
+check("pqchain_wallet_keystore_v1" in STORAGE, "storage.ts missing keystore key")
+for f in SRC.rglob("*.ts*"):
+    text = f.read_text()
+    check(
+        'localStorage.setItem("mnemonic' not in text
+        and "localStorage.setItem('mnemonic" not in text,
+        f"{f.name} writes plaintext mnemonic to localStorage",
+    )
 
 # 3. Verify all WASM exports referenced in wasmBridge.ts
 bridge_fns = set(re.findall(r"wasm_[a-z0-9_]+", WASM_BRIDGE))
@@ -33,18 +56,68 @@ expected_fns = {
     "wasm_decrypt_keystore",
     "wasm_build_stake_lock_v1",
 }
-assert expected_fns.issubset(bridge_fns), f"Missing WASM bridge functions: {expected_fns - bridge_fns}"
+check(
+    expected_fns.issubset(bridge_fns),
+    f"Missing WASM bridge functions: {expected_fns - bridge_fns}",
+)
 
 # 4. Cross-check against sibling pqchain/wallet/core/src/wasm.rs if present
 rust_wasm = WALLET_ROOT.parent / "pqchain/wallet/core/src/wasm.rs"
 if rust_wasm.exists():
-    rust_src = rust_wasm.read_text()
-    rust_fns = set(re.findall(r"pub fn (wasm_[a-z0-9_]+)", rust_src))
-    assert expected_fns.issubset(rust_fns), (
-        f"Rust wasm.rs missing exports: {expected_fns - rust_fns}"
+    rust_fns = set(re.findall(r"pub fn (wasm_[a-z0-9_]+)", rust_wasm.read_text()))
+    check(
+        expected_fns.issubset(rust_fns),
+        f"Rust wasm.rs missing exports: {expected_fns - rust_fns}",
     )
     print(f"PASS: Cross-checked {len(expected_fns)} WASM exports against {rust_wasm}.")
-else:
-    print(f"PASS: Verified {len(expected_fns)} WASM bridge bindings (sibling rust crate not checked).")
 
-print("PASS: pqchain-wallet contract & security verification succeeded.")
+# 5. Lifecycle watcher present
+check(
+    "submitAndWatchExtrinsic" in CHAIN_CLIENT,
+    "chainClient.ts missing submitAndWatchExtrinsic lifecycle watcher",
+)
+
+# 6. Offline-capable signing split (build without broadcast)
+check(
+    "export async function buildSignedTransfer" in TX_BUILDER,
+    "txBuilder.ts must export buildSignedTransfer (offline signing)",
+)
+check(
+    "buildSignedTransfer" in SEND_VIEW,
+    "SendView.tsx must use buildSignedTransfer",
+)
+check(
+    "Copy Signed Hex" in SEND_VIEW,
+    "SendView.tsx must offer offline signed-hex export",
+)
+
+# 7. Security view: guarded mnemonic reveal via keystore decryption only
+check(
+    "decryptKeystore" in SECURITY_VIEW,
+    "SecurityView.tsx must re-decrypt keystore to reveal mnemonic",
+)
+check(
+    "never" in SECURITY_VIEW.lower() and "in-memory" in SECURITY_VIEW.lower(),
+    "SecurityView.tsx must document in-memory-only mnemonic display",
+)
+
+# 8. Global toast system wired in App
+check((SRC / "core/toast.tsx").exists(), "src/core/toast.tsx missing")
+check(
+    "ToastProvider" in APP_TSX and "useToast" in APP_TSX,
+    "App.tsx must wrap the app in ToastProvider",
+)
+
+# 9. Send validation present
+check(
+    "isValidRecipient" in SEND_VIEW,
+    "SendView.tsx must validate recipient address format",
+)
+
+if failures:
+    print("FAIL: pqchain-wallet verification:")
+    for f in failures:
+        print(f"  - {f}")
+    raise SystemExit(1)
+
+print("PASS: pqchain-wallet contract, UX, and security verification succeeded.")

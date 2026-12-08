@@ -2,7 +2,13 @@ import { u8aToHex } from "@polkadot/util";
 import { WalletChainClient } from "./chainClient";
 import { signTxPayload } from "./wasmBridge";
 
-export interface SendTransferParams {
+export interface SignedTransfer {
+  hex: string;
+  nonce: number;
+  byteLength: number;
+}
+
+export interface BuildTransferParams {
   wsUrl: string;
   mnemonic: string;
   passphrase: string;
@@ -13,21 +19,18 @@ export interface SendTransferParams {
   keepAlive: boolean;
 }
 
-export interface SendTransferResult {
-  txHash: string;
-  nonce: number;
-  byteLength: number;
-}
-
 /**
- * Construct a `Balances::transfer_allow_death` or `transfer_keep_alive` extrinsic,
- * sign its SCALE payload (with `PqTxContext`) via `pq-wallet-core` WASM (ML-DSA-65),
- * and broadcast via `author_submitExtrinsic`.
+ * Construct a `Balances::transfer_allow_death` or `transfer_keep_alive`
+ * extrinsic and sign its SCALE payload (with `PqTxContext`) via
+ * `pq-wallet-core` WASM (ML-DSA-65).
+ *
+ * No network submission happens here, so the returned signed hex can be
+ * exported offline (air-gapped) or broadcast separately.
  */
-export async function signAndSendTransfer(
+export async function buildSignedTransfer(
   client: WalletChainClient,
-  params: SendTransferParams
-): Promise<SendTransferResult> {
+  params: BuildTransferParams
+): Promise<SignedTransfer> {
   const api = await client.connect(params.wsUrl);
   const [nonce, genesisHash] = await Promise.all([
     api.rpc.system.accountNextIndex(params.senderSs58),
@@ -59,10 +62,9 @@ export async function signAndSendTransfer(
 
   tx.addSignature(params.senderSs58, u8aToHex(sigBytes), payload.toHex());
   const encoded = tx.toU8a();
-  const txHash = await client.broadcastExtrinsic(params.wsUrl, u8aToHex(encoded));
 
   return {
-    txHash,
+    hex: u8aToHex(encoded),
     nonce: nonce.toNumber(),
     byteLength: encoded.length,
   };
