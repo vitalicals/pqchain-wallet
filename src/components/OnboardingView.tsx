@@ -22,11 +22,26 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onUnlocked }) =>
   const [ksInput, setKsInput] = useState(savedKs ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Mandatory 3-word backup quiz for newly generated mnemonics
+  const [generatedNew, setGeneratedNew] = useState(false);
+  const [quizIndices, setQuizIndices] = useState<number[]>([]);
+  const [quizAnswers, setQuizAnswers] = useState<Record<number, string>>({});
 
   const handleGenerate = async (words: 12 | 24) => {
     setError(null);
     try {
-      setMnemonic(await generateMnemonic(words));
+      const phrase = await generateMnemonic(words);
+      setMnemonic(phrase);
+      setGeneratedNew(true);
+      // Pick 3 deterministic-spread / random word positions for backup verification
+      const indices: number[] = [];
+      while (indices.length < 3) {
+        const idx = Math.floor(Math.random() * words);
+        if (!indices.includes(idx)) indices.push(idx);
+      }
+      indices.sort((a, b) => a - b);
+      setQuizIndices(indices);
+      setQuizAnswers({});
     } catch (e) {
       setError(`WASM core unavailable. Build pq-wallet-core WASM first. (${String(e)})`);
     }
@@ -39,6 +54,16 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onUnlocked }) =>
       const phrase = mnemonic.trim();
       const ok = await validateMnemonic(phrase);
       if (!ok) throw new Error("Invalid BIP39 mnemonic phrase");
+      if (generatedNew && quizIndices.length === 3) {
+        const words = phrase.split(/\s+/);
+        for (const idx of quizIndices) {
+          if ((quizAnswers[idx] ?? "").trim().toLowerCase() !== words[idx]) {
+            throw new Error(
+              `Backup check failed for word #${idx + 1}. Write down your mnemonic carefully before proceeding.`
+            );
+          }
+        }
+      }
       let ksJson: string | null = null;
       if (password) {
         if (password.length < 8) {
@@ -139,10 +164,34 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onUnlocked }) =>
           <textarea
             rows={3}
             value={mnemonic}
-            onChange={(e) => setMnemonic(e.target.value)}
+            onChange={(e) => {
+              setMnemonic(e.target.value);
+              setGeneratedNew(false);
+            }}
             placeholder="Enter 12 or 24 BIP39 mnemonic words..."
             className="w-full rounded-xl border border-border bg-obsidian p-3 font-mono text-xs text-slate-100 placeholder-slate-500 focus:border-quantum focus:outline-none"
           />
+          {generatedNew && quizIndices.length === 3 && (
+            <div className="space-y-2 rounded-xl border border-amberpq/40 bg-amberpq/10 p-3">
+              <div className="text-xs font-medium text-amberpq">
+                Backup Verification Quiz — write down your words, then confirm:
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {quizIndices.map((idx) => (
+                  <input
+                    key={idx}
+                    type="text"
+                    value={quizAnswers[idx] ?? ""}
+                    onChange={(e) =>
+                      setQuizAnswers((prev) => ({ ...prev, [idx]: e.target.value }))
+                    }
+                    placeholder={`Word #${idx + 1}`}
+                    className="rounded-lg border border-border bg-obsidian px-2 py-1.5 font-mono text-xs text-slate-100 placeholder-slate-500 focus:border-amberpq focus:outline-none"
+                  />
+                ))}
+              </div>
+            </div>
+          )}
           <input
             type="password"
             value={password}

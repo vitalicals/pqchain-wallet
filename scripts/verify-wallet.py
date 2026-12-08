@@ -160,6 +160,24 @@ check(
     "OnboardingView.tsx must enforce minimum 8-char keystore password",
 )
 
+# 16. Mandatory 3-word backup quiz for newly generated mnemonics
+check(
+    "Backup Verification Quiz" in ONBOARDING and "quizIndices" in ONBOARDING,
+    "OnboardingView.tsx must require a 3-word backup quiz for new mnemonics",
+)
+
+# 17. Dry-run backup verifier in SecurityView
+check(
+    "Verify Backup (Dry-Run Recovery)" in SECURITY_VIEW and "handleDryRunVerify" in SECURITY_VIEW,
+    "SecurityView.tsx must provide dry-run backup verification",
+)
+
+# 18. Backup reminder banner + confirmation modal before clearing local keystore
+check(
+    "Backup reminder:" in APP_TSX and "Confirm Clear Local Keystore" in APP_TSX,
+    "App.tsx must show backup reminder and require confirmation before clearing keystore",
+)
+
 if failures:
     print("FAIL: pqchain-wallet verification:")
     for f in failures:
