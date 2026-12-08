@@ -108,10 +108,30 @@ check(
     "App.tsx must wrap the app in ToastProvider",
 )
 
-# 9. Send validation present
+# 9. Send validation present (SS58 checksum + BigInt precision)
 check(
-    "isValidRecipient" in SEND_VIEW,
-    "SendView.tsx must validate recipient address format",
+    "isValidRecipient" in SEND_VIEW and "checkAddress" in SEND_VIEW,
+    "SendView.tsx must validate recipient with SS58 checkAddress",
+)
+check(
+    "BigInt(" in SEND_VIEW and "Number(amount)" not in SEND_VIEW,
+    "SendView.tsx must use BigInt (not Number) for u64 amount parsing",
+)
+
+# 10. Substrate SignedPayload >256B BLAKE2b-256 preimage hashing + explicit Immortal era
+check(
+    "blake2AsU8a" in TX_BUILDER and "rawPayload.length > 256" in TX_BUILDER,
+    "txBuilder.ts must BLAKE2b-256 hash signing payloads > 256 bytes",
+)
+check(
+    'createType("ExtrinsicEra", "0x00")' in TX_BUILDER,
+    "txBuilder.ts must construct explicit Immortal era (0x00)",
+)
+
+# 11. Mnemonic kept in ref (never React state) + inactivity auto-lock
+check(
+    "mnemonicRef = useRef" in APP_TSX and "AUTO_LOCK_MS" in APP_TSX,
+    "App.tsx must keep mnemonic in useRef and enforce inactivity auto-lock",
 )
 
 if failures:

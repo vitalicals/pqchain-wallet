@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Copy, Download, LogOut, RefreshCw, Shield } from "lucide-react";
 import { deriveAccount, type DerivedAccount } from "./core/wasmBridge";
 import { WalletChainClient, type AccountChainState } from "./core/chainClient";
@@ -14,6 +14,8 @@ import { SecurityView } from "./components/SecurityView";
 const RPC_WS_URL = import.meta.env.VITE_RPC_WS_URL ?? "ws://127.0.0.1:9944";
 const GRAPHQL_URL = import.meta.env.VITE_GRAPHQL_URL ?? "http://127.0.0.1:3000";
 const EXPLORER_URL = import.meta.env.VITE_EXPLORER_URL ?? "http://127.0.0.1:5173";
+const AUTO_LOCK_MS =
+  Math.max(1, Number(import.meta.env.VITE_AUTO_LOCK_MINUTES ?? "5")) * 60_000;
 
 const client = new WalletChainClient();
 
@@ -21,7 +23,9 @@ type WalletTab = "send" | "activity" | "stake" | "broadcast" | "security";
 
 const WalletApp: React.FC = () => {
   const toast = useToast();
-  const [mnemonic, setMnemonic] = useState<string | null>(null);
+  // Hold plaintext mnemonic strictly in a ref (never React state / DevTools).
+  const mnemonicRef = useRef<string | null>(null);
+  const [unlocked, setUnlocked] = useState(false);
   const [keystoreJson, setKeystoreJson] = useState<string | null>(null);
   const [accountIndex, setAccountIndex] = useState(0);
   const [account, setAccount] = useState<DerivedAccount | null>(null);
@@ -29,7 +33,42 @@ const WalletApp: React.FC = () => {
   const [tab, setTab] = useState<WalletTab>("send");
   const [refreshing, setRefreshing] = useState(false);
 
-  const refreshAccount = async (phrase: string, idx: number) => {
+  const handleLock = useCallback(
+    (reason = "Wallet locked") => {
+      mnemonicRef.current = null;
+      setUnlocked(false);
+      setAccount(null);
+      setChainState(null);
+      toast(reason, "info");
+    },
+    [toast]
+  );
+
+  // Auto-lock after inactivity (default 5 minutes, configurable via VITE_AUTO_LOCK_MINUTES)
+  useEffect(() => {
+    if (!unlocked) return;
+    let timer = window.setTimeout(
+      () => handleLock("Auto-locked after inactivity"),
+      AUTO_LOCK_MS
+    );
+    const reset = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(
+        () => handleLock("Auto-locked after inactivity"),
+        AUTO_LOCK_MS
+      );
+    };
+    const events: (keyof WindowEventMap)[] = ["mousemove", "keydown", "click"];
+    events.forEach((ev) => window.addEventListener(ev, reset, { passive: true }));
+    return () => {
+      window.clearTimeout(timer);
+      events.forEach((ev) => window.removeEventListener(ev, reset));
+    };
+  }, [unlocked, handleLock]);
+
+  const refreshAccount = async (idx: number) => {
+    const phrase = mnemonicRef.current;
+    if (!phrase) return;
     setRefreshing(true);
     try {
       const derived = await deriveAccount(phrase, "", idx);
@@ -45,23 +84,16 @@ const WalletApp: React.FC = () => {
   };
 
   useEffect(() => {
-    if (mnemonic) {
-      refreshAccount(mnemonic, accountIndex);
+    if (unlocked) {
+      refreshAccount(accountIndex);
     }
-  }, [mnemonic, accountIndex]);
-
-  const handleLock = () => {
-    setMnemonic(null);
-    setAccount(null);
-    setChainState(null);
-    toast("Wallet locked", "info");
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unlocked, accountIndex]);
 
   const handleClear = () => {
     clearSavedKeystore();
     setKeystoreJson(null);
-    handleLock();
-    toast("Local keystore cleared", "info");
+    handleLock("Local keystore cleared");
   };
 
   const downloadKeystore = () => {
@@ -117,7 +149,7 @@ const WalletApp: React.FC = () => {
                 ))}
               </select>
               <button
-                onClick={handleLock}
+                onClick={() => handleLock()}
                 title="Lock Wallet"
                 className="rounded-lg border border-border bg-panel p-1.5 text-slate-400 hover:border-quantum hover:text-white"
               >
@@ -127,22 +159,22 @@ const WalletApp: React.FC = () => {
           )}
         </header>
 
-        {!mnemonic || !account ? (
+        {!unlocked || !account ? (
           <OnboardingView
             onUnlocked={(phrase, ks) => {
-              setMnemonic(phrase);
+              mnemonicRef.current = phrase;
               setKeystoreJson(ks);
+              setUnlocked(true);
               toast(
                 ks
                   ? "Wallet unlocked — encrypted keystore saved locally"
-                  : "Wallet unlocked (no keystore password set)",
-                "success"
+                  : "Wallet unlocked (no keystore password — session only)",
+                ks ? "success" : "info"
               );
             }}
           />
         ) : (
           <>
-            {/* Account Summary Card */}
             <section className="space-y-4 rounded-2xl border border-border bg-panel p-6">
               <div className="flex items-center justify-between">
                 <div>
@@ -157,7 +189,7 @@ const WalletApp: React.FC = () => {
                 </div>
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={() => refreshAccount(mnemonic, accountIndex)}
+                    onClick={() => refreshAccount(accountIndex)}
                     className="rounded-lg border border-border bg-obsidian p-2 text-slate-300 hover:border-quantum"
                   >
                     <RefreshCw
@@ -240,12 +272,12 @@ const WalletApp: React.FC = () => {
                 client={client}
                 wsUrl={RPC_WS_URL}
                 explorerUrl={EXPLORER_URL}
-                mnemonic={mnemonic}
+                getMnemonic={() => mnemonicRef.current}
                 accountIndex={accountIndex}
                 account={account}
                 tokenSymbol={chainState?.tokenSymbol ?? "MINI"}
                 freeBalance={chainState?.freeBalance}
-                onSuccess={() => refreshAccount(mnemonic, accountIndex)}
+                onSuccess={() => refreshAccount(accountIndex)}
               />
             )}
             {tab === "activity" && (
