@@ -1,0 +1,7 @@
+node_modules/
+dist/
+pkg/
+.env
+.env.local
+/docs/
+.DS_Store
