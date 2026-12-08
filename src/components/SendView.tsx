@@ -76,6 +76,7 @@ export const SendView: React.FC<SendViewProps> = ({
   const [nonceInfo, setNonceInfo] = useState<{ nonce: number; size: number } | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
   const [lifecycle, setLifecycle] = useState<TxLifecycle | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const watchUnsubRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -90,8 +91,17 @@ export const SendView: React.FC<SendViewProps> = ({
   const amountValid =
     amountBig !== null && (freeBig === null || amountBig <= freeBig);
 
-  const handleSend = async (e: React.FormEvent) => {
+  const isSelfTransfer =
+    recipient.trim() === account.ss58 ||
+    recipient.trim().toLowerCase() === account.account_hex.toLowerCase();
+
+  const handleRequestSign = (e: React.FormEvent) => {
     e.preventDefault();
+    setConfirmOpen(true);
+  };
+
+  const executeSignAndSend = async () => {
+    setConfirmOpen(false);
     const mnemonic = getMnemonic();
     if (!mnemonic) {
       setError("Wallet is locked. Please unlock again.");
@@ -160,8 +170,9 @@ export const SendView: React.FC<SendViewProps> = ({
   const stepIndex = lifecycle ? LIFECYCLE_STEPS.indexOf(lifecycle) : -1;
 
   return (
+    <>
     <form
-      onSubmit={handleSend}
+      onSubmit={handleRequestSign}
       className="space-y-4 rounded-2xl border border-border bg-panel p-6"
     >
       <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
@@ -318,5 +329,59 @@ export const SendView: React.FC<SendViewProps> = ({
         </div>
       )}
     </form>
+
+    {confirmOpen && (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+        <div className="w-full max-w-md space-y-4 rounded-2xl border border-border bg-panel p-6 shadow-2xl">
+          <h3 className="text-sm font-semibold text-white">
+            Confirm ML-DSA-65 Transaction
+          </h3>
+          {isSelfTransfer && (
+            <div className="rounded-lg border border-amberpq/40 bg-amberpq/10 p-2.5 text-xs text-amberpq">
+              Warning: recipient matches your own address (self-transfer).
+            </div>
+          )}
+          <dl className="space-y-2 rounded-xl border border-border bg-obsidian p-3 font-mono text-xs">
+            <div>
+              <dt className="text-slate-400">From</dt>
+              <dd className="break-all text-slate-200">{account.ss58}</dd>
+            </div>
+            <div>
+              <dt className="text-slate-400">To</dt>
+              <dd className="break-all text-quantum">{recipient.trim()}</dd>
+            </div>
+            <div className="flex justify-between">
+              <dt className="text-slate-400">Amount</dt>
+              <dd className="font-semibold text-white">
+                {amount} {tokenSymbol}
+              </dd>
+            </div>
+            <div className="flex justify-between">
+              <dt className="text-slate-400">Mode</dt>
+              <dd className="text-slate-200">
+                {watch ? "Sign & Broadcast" : "Offline Sign Only"}
+              </dd>
+            </div>
+          </dl>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmOpen(false)}
+              className="flex-1 rounded-xl border border-border py-2 text-xs text-slate-300 hover:text-white"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={executeSignAndSend}
+              className="flex-1 rounded-xl bg-quantum py-2 text-xs font-semibold text-obsidian hover:bg-cyan-300"
+            >
+              Confirm & Sign
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   );
 };

@@ -44,6 +44,15 @@ const WalletApp: React.FC = () => {
     [toast]
   );
 
+  // Wipe in-memory mnemonic on tab close/reload
+  useEffect(() => {
+    const wipe = () => {
+      mnemonicRef.current = null;
+    };
+    window.addEventListener("beforeunload", wipe);
+    return () => window.removeEventListener("beforeunload", wipe);
+  }, []);
+
   // Auto-lock after inactivity (default 5 minutes, configurable via VITE_AUTO_LOCK_MINUTES)
   useEffect(() => {
     if (!unlocked) return;
