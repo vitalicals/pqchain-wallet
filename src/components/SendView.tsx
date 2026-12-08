@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Copy, ExternalLink, Send } from "lucide-react";
+import { checkAddress } from "@polkadot/util-crypto";
 import {
   WalletChainClient,
   type TxLifecycle,
@@ -12,7 +13,7 @@ interface SendViewProps {
   client: WalletChainClient;
   wsUrl: string;
   explorerUrl: string;
-  mnemonic: string;
+  getMnemonic: () => string | null;
   accountIndex: number;
   account: DerivedAccount;
   tokenSymbol: string;
@@ -34,17 +35,30 @@ const STEP_LABELS: Record<string, string> = {
   finalized: "Finalized",
 };
 
+const DEFAULT_SS58_PREFIX = 42;
+
 function isValidRecipient(value: string): boolean {
   const v = value.trim();
   if (/^0x[0-9a-fA-F]{64}$/.test(v)) return true;
-  return /^[1-9A-HJ-NP-Za-km-z]{46,55}$/.test(v);
+  const [ok] = checkAddress(v, DEFAULT_SS58_PREFIX);
+  return ok;
+}
+
+function parsePositiveBigInt(value: string): bigint | null {
+  const trimmed = value.trim();
+  if (!/^[1-9][0-9]*$/.test(trimmed)) return null;
+  try {
+    return BigInt(trimmed);
+  } catch {
+    return null;
+  }
 }
 
 export const SendView: React.FC<SendViewProps> = ({
   client,
   wsUrl,
   explorerUrl,
-  mnemonic,
+  getMnemonic,
   accountIndex,
   account,
   tokenSymbol,
@@ -71,13 +85,18 @@ export const SendView: React.FC<SendViewProps> = ({
   }, []);
 
   const recipientValid = recipient.trim().length > 0 && isValidRecipient(recipient);
-  const amountNum = Number(amount);
+  const amountBig = parsePositiveBigInt(amount);
+  const freeBig = freeBalance !== undefined ? BigInt(freeBalance) : null;
   const amountValid =
-    Number.isInteger(amountNum) && amountNum > 0 &&
-    (freeBalance === undefined || amountNum <= Number(freeBalance));
+    amountBig !== null && (freeBig === null || amountBig <= freeBig);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
+    const mnemonic = getMnemonic();
+    if (!mnemonic) {
+      setError("Wallet is locked. Please unlock again.");
+      return;
+    }
     setError(null);
     setSignedHex(null);
     setTxHash(null);
@@ -98,7 +117,6 @@ export const SendView: React.FC<SendViewProps> = ({
       });
 
       if (!watch) {
-        // Offline export mode: signed hex only, nothing leaves this device.
         setSignedHex(signed.hex);
         setNonceInfo({ nonce: signed.nonce, size: signed.byteLength });
         toast(
@@ -164,7 +182,7 @@ export const SendView: React.FC<SendViewProps> = ({
             required
             value={recipient}
             onChange={(e) => setRecipient(e.target.value)}
-            placeholder="Recipient SS58 or 0x-prefixed 32-byte hex address"
+            placeholder="Recipient SS58 (checksummed) or 0x-prefixed 32-byte hex"
             className={`w-full rounded-xl border bg-obsidian px-3 py-2 font-mono text-xs text-slate-100 placeholder-slate-500 focus:outline-none ${
               recipient && !recipientValid
                 ? "border-rose-500/60 focus:border-rose-500"
@@ -173,19 +191,19 @@ export const SendView: React.FC<SendViewProps> = ({
           />
           {recipient && !recipientValid && (
             <p className="mt-1 text-[11px] text-rose-400">
-              Invalid address — expected SS58 (base58, 46-55 chars) or 0x + 64 hex.
+              Invalid address — SS58 checksum failed or not 0x + 64 hex chars.
             </p>
           )}
         </div>
 
         <div className="relative">
           <input
-            type="number"
+            type="text"
+            inputMode="numeric"
             required
-            min="1"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            placeholder={`Amount (${tokenSymbol})`}
+            placeholder={`Amount (${tokenSymbol}, integer)`}
             className="w-full rounded-xl border border-border bg-obsidian px-3 py-2 pr-16 font-mono text-xs text-slate-100 placeholder-slate-500 focus:border-quantum focus:outline-none"
           />
           <button
@@ -236,7 +254,6 @@ export const SendView: React.FC<SendViewProps> = ({
           : "Sign Offline (export hex)"}
       </button>
 
-      {/* Offline export result */}
       {signedHex && !watch && (
         <div className="space-y-2 rounded-xl border border-amberpq/40 bg-amberpq/10 p-3">
           <div className="text-xs font-medium text-amberpq">
@@ -258,7 +275,6 @@ export const SendView: React.FC<SendViewProps> = ({
         </div>
       )}
 
-      {/* Broadcast + lifecycle result */}
       {txHash && watch && (
         <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
           <div className="flex items-center justify-between font-mono text-xs text-emerald-200">
